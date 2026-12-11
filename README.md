@@ -51,8 +51,9 @@ access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
 
 - Click **Copy** on a card to put its text on the clipboard.
 - Click **Pin** to keep a clip beyond the retention period.
-- Drag cards to arrange them; scroll the mouse wheel to zoom around the pointer,
-  or use the toolbar zoom controls to change the canvas scale.
+- Drag cards to arrange them, or drag empty space to pan the canvas. Scroll the
+  mouse wheel to zoom around the pointer, or use the toolbar zoom controls to
+  change the canvas scale.
 - Use the `−`/`+` controls on each card to change its text size, click its
   color dot to choose a background, or drag the lower-right corner to resize.
 - Click **Link** on one card and then click another card to connect them.

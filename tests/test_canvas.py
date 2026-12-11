@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication, QGraphicsScene, QPushButton
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QGraphicsItem, QGraphicsScene, QPushButton
 
 from clipboard_space.app import ClipboardCanvas, MainWindow
 
@@ -61,6 +62,38 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
 
         scene_point_after = self.canvas.mapToScene(cursor)
         self.assertLess((scene_point_after - scene_point_before).manhattanLength(), 2)
+
+    def test_primary_drag_on_empty_space_pans_without_selecting(self) -> None:
+        item = self.scene.addRect(-20, -20, 40, 40)
+        item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        start = QPoint(350, 260)
+        end = QPoint(410, 300)
+        before = (
+            self.canvas.horizontalScrollBar().value(),
+            self.canvas.verticalScrollBar().value(),
+        )
+
+        QTest.mousePress(
+            self.canvas.viewport(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            start,
+        )
+        QTest.mouseMove(self.canvas.viewport(), end, 100)
+        QTest.mouseRelease(
+            self.canvas.viewport(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            end,
+        )
+        self.app.processEvents()
+
+        after = (
+            self.canvas.horizontalScrollBar().value(),
+            self.canvas.verticalScrollBar().value(),
+        )
+        self.assertNotEqual(after, before)
+        self.assertFalse(item.isSelected())
 
     def test_main_window_percentage_tracks_wheel_and_toolbar_zoom(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
