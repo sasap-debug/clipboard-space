@@ -39,8 +39,19 @@ class DesktopInstallerTests(unittest.TestCase):
                 / "applications"
                 / "clipboard-space.desktop"
             ).read_text(encoding="utf-8")
+            icon = (
+                temp_path
+                / "data"
+                / "icons"
+                / "hicolor"
+                / "scalable"
+                / "apps"
+                / "clipboard-space.svg"
+            )
             self.assertIn(f'Exec="{executable}"', entry)
+            self.assertIn("Icon=clipboard-space", entry)
             self.assertNotIn("Exec=clipboard-space", entry)
+            self.assertEqual(icon.read_bytes(), (ROOT / "data" / "clipboard-space.svg").read_bytes())
             self.assertIn("Installed desktop entry:", result.stdout)
 
 

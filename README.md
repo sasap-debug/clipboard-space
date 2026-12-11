@@ -52,8 +52,9 @@ python3 scripts/install_desktop_entry.py --executable ~/.local/bin/clipboard-spa
 ```
 
 The installer writes an absolute executable path into the desktop entry,
-because KDE launchers may not inherit the terminal's `PATH`. The app needs
-access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
+because KDE launchers may not inherit the terminal's `PATH`; it also installs
+the application icon. The app needs access to the Wayland session and
+`wl-paste`/`wl-copy` in `PATH`.
 
 ## Using the workspace
 

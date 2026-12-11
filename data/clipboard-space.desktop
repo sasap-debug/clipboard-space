@@ -3,6 +3,7 @@ Type=Application
 Name=Clipboard Space
 Comment=Explore and manage clipboard history in a 2D space
 Exec=clipboard-space
+Icon=clipboard-space
 Terminal=false
 Categories=Utility;
 Keywords=clipboard;history;wayland;paste;
