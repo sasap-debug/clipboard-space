@@ -3,6 +3,9 @@
 A desktop clipboard manager for Wayland that lays text clips out in a zoomable,
 draggable 2D workspace. Pin the items you want to keep; let the rest expire.
 
+<img width="2083" height="1444" alt="image" src="https://github.com/user-attachments/assets/18472173-21c0-4848-a6ff-c626ebe3f140" />
+
+
 ## Features
 
 - Captures text from the regular clipboard and the Wayland primary selection.
