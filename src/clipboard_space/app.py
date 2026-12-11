@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
@@ -59,6 +60,7 @@ class ClipCard(QGraphicsItem):
         on_color,
         on_link,
         on_card_click,
+        on_move_live,
     ) -> None:
         super().__init__()
         self.clip = clip
@@ -71,6 +73,7 @@ class ClipCard(QGraphicsItem):
         self.on_color = on_color
         self.on_link = on_link
         self.on_card_click = on_card_click
+        self.on_move_live = on_move_live
         self._press_scene_pos: QPointF | None = None
         self._resize_start: QPointF | None = None
         self._resize_size: tuple[float, float] | None = None
@@ -191,6 +194,8 @@ class ClipCard(QGraphicsItem):
             event.accept()
             return
         super().mouseMoveEvent(event)
+        if self._press_scene_pos is not None:
+            self.on_move_live(self, self.pos().x(), self.pos().y())
 
     def mouseReleaseEvent(self, event) -> None:
         was_resizing = self._resizing
@@ -262,15 +267,29 @@ class ClipCard(QGraphicsItem):
 
 
 class WireItem(QGraphicsPathItem):
-    def __init__(self, path: QPainterPath, first_id: int, second_id: int, on_delete) -> None:
-        super().__init__(path)
+    def __init__(self, first_id: int, second_id: int, on_delete) -> None:
+        super().__init__()
         self.first_id = first_id
         self.second_id = second_id
         self.on_delete = on_delete
+        self.phase = ((first_id * 37 + second_id * 17) % 100) / 100 * 6.28
         self.setPen(QPen(QColor("#6c9bd2"), 2.5))
         self.setZValue(-1)
         self.setToolTip("Click to unlink these clips")
         self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+
+    def update_cable(self, start: QPointF, end: QPointF, phase: float) -> None:
+        delta_x = end.x() - start.x()
+        delta_y = end.y() - start.y()
+        sag = max(28.0, abs(delta_x) * 0.1 + abs(delta_y) * 0.12)
+        wobble = 3.0 * math.sin(phase + self.phase)
+        path = QPainterPath(start)
+        path.cubicTo(
+            QPointF(start.x() + delta_x / 3, start.y() + sag + wobble),
+            QPointF(end.x() - delta_x / 3, end.y() + sag - wobble),
+            end,
+        )
+        self.setPath(path)
 
     def mousePressEvent(self, event) -> None:
         self.on_delete(self.first_id, self.second_id)
@@ -289,7 +308,44 @@ class ClipboardCanvas(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setBackgroundBrush(QColor("#111722"))
-        self.setSceneRect(-1600, -1200, 3600, 2800)
+        self.setSceneRect(-2000, -1500, 4000, 3000)
+        self._expanding_scene = False
+        self.horizontalScrollBar().valueChanged.connect(self._expand_scene_if_needed)
+        self.verticalScrollBar().valueChanged.connect(self._expand_scene_if_needed)
+
+    def ensure_scene_contains(self, rect: QRectF) -> None:
+        current = self.sceneRect()
+        margin = max(2000.0, self.viewport().width() * 2.0, self.viewport().height() * 2.0)
+        left = min(current.left(), rect.left() - margin)
+        top = min(current.top(), rect.top() - margin)
+        right = max(current.right(), rect.right() + margin)
+        bottom = max(current.bottom(), rect.bottom() + margin)
+        if (left, top, right, bottom) != (
+            current.left(),
+            current.top(),
+            current.right(),
+            current.bottom(),
+        ):
+            self.setSceneRect(QRectF(left, top, right - left, bottom - top))
+
+    def _expand_scene_if_needed(self, _value: int = 0) -> None:
+        if self._expanding_scene:
+            return
+        self._expanding_scene = True
+        try:
+            visible = self.mapToScene(self.viewport().rect()).boundingRect()
+            margin_x = max(1000.0, visible.width() * 2)
+            margin_y = max(1000.0, visible.height() * 2)
+            self.ensure_scene_contains(
+                QRectF(
+                    visible.left() - margin_x,
+                    visible.top() - margin_y,
+                    visible.width() + margin_x * 2,
+                    visible.height() + margin_y * 2,
+                )
+            )
+        finally:
+            self._expanding_scene = False
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         delta = event.angleDelta().y()
@@ -371,6 +427,7 @@ class MainWindow(QMainWindow):
         self.cards: list[ClipCard] = []
         self.wires: list[WireItem] = []
         self.pending_link_id: int | None = None
+        self._cable_phase = 0.0
         self._build_ui()
         self._load_retention()
         self.refresh_canvas()
@@ -383,6 +440,10 @@ class MainWindow(QMainWindow):
         self.expiry_timer = QTimer(self)
         self.expiry_timer.timeout.connect(self._expire_old_clips)
         self.expiry_timer.start(30_000)
+
+        self.cable_timer = QTimer(self)
+        self.cable_timer.timeout.connect(self._animate_wires)
+        self.cable_timer.start(70)
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -494,24 +555,34 @@ class MainWindow(QMainWindow):
                 self._color_clip,
                 self._start_link,
                 self._card_clicked,
+                self._move_clip_live,
             )
             self.scene.addItem(card)
             self.cards.append(card)
+            self.canvas.ensure_scene_contains(
+                QRectF(clip.x, clip.y, clip.width, clip.height)
+            )
         self._refresh_wires()
         self._filter_cards(self.search.text() if hasattr(self, "search") else "")
         self.status.setText(f"{len(self.cards)} clips · drag cards to arrange the space")
 
     def _refresh_wires(self) -> None:
-        for wire in self.wires:
-            if wire.scene() is self.scene:
-                self.scene.removeItem(wire)
-        self.wires.clear()
+        existing = {
+            (wire.first_id, wire.second_id): wire
+            for wire in self.wires
+        }
+        active: dict[tuple[int, int], WireItem] = {}
         cards_by_id = {card.clip.id: card for card in self.cards}
         for first_id, second_id in self.store.links():
             first = cards_by_id.get(first_id)
             second = cards_by_id.get(second_id)
             if first is None or second is None:
                 continue
+            key = (first_id, second_id)
+            wire = existing.pop(key, None)
+            if wire is None:
+                wire = WireItem(first_id, second_id, self._unlink_clips)
+                self.scene.addItem(wire)
             first_rect, second_rect = first.boundingRect(), second.boundingRect()
             first_center = first.mapToScene(first_rect.center())
             second_center = second.mapToScene(second_rect.center())
@@ -524,16 +595,17 @@ class MainWindow(QMainWindow):
                 second_center.x() - direction * second_rect.width() / 2,
                 second_center.y(),
             )
-            bend = max(50.0, abs(end.x() - start.x()) * 0.45)
-            path = QPainterPath(start)
-            path.cubicTo(
-                QPointF(start.x() + direction * bend, start.y()),
-                QPointF(end.x() - direction * bend, end.y()),
-                end,
-            )
-            wire = WireItem(path, first_id, second_id, self._unlink_clips)
-            self.scene.addItem(wire)
-            self.wires.append(wire)
+            wire.update_cable(start, end, self._cable_phase)
+            active[key] = wire
+        for wire in existing.values():
+            self.scene.removeItem(wire)
+        self.wires = list(active.values())
+
+    def _animate_wires(self) -> None:
+        if not self.wires:
+            return
+        self._cable_phase += 0.14
+        self._refresh_wires()
 
     def _filter_cards(self, query: str) -> None:
         normalized = query.casefold().strip()
@@ -585,8 +657,15 @@ class MainWindow(QMainWindow):
         self.store.set_position(clip.id, x, y)
         self._refresh_wires()
 
+    def _move_clip_live(self, card: ClipCard, x: float, y: float) -> None:
+        self.canvas.ensure_scene_contains(
+            QRectF(x, y, card.clip.width, card.clip.height)
+        )
+        self._refresh_wires()
+
     def _resize_clip(self, clip: Clip, width: float, height: float) -> None:
         self.store.set_appearance(clip.id, width=width, height=height)
+        self.canvas.ensure_scene_contains(QRectF(clip.x, clip.y, width, height))
         self._refresh_wires()
 
     def _zoom_clip(self, clip: Clip, zoom: float) -> None:
@@ -638,6 +717,7 @@ class MainWindow(QMainWindow):
         self.status.setText(message)
 
     def closeEvent(self, event) -> None:
+        self.cable_timer.stop()
         if self.monitor.isRunning():
             self.monitor.requestInterruption()
             self.monitor.wait(1500)

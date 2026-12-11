@@ -1,7 +1,8 @@
 # Clipboard Space
 
-A desktop clipboard manager for Wayland that lays text clips out in a zoomable,
-draggable 2D workspace. Pin the items you want to keep; let the rest expire.
+A desktop clipboard manager for Wayland that lays text clips out in an
+expandable, zoomable, draggable 2D workspace. Pin the items you want to keep;
+let the rest expire.
 
 <img width="2083" height="1444" alt="image" src="https://github.com/user-attachments/assets/18472173-21c0-4848-a6ff-c626ebe3f140" />
 
@@ -16,7 +17,7 @@ draggable 2D workspace. Pin the items you want to keep; let the rest expire.
 - Search clips, copy them back to the clipboard, drag them around the canvas,
   and zoom in or out.
 - Adjust each card's text zoom and color, resize cards to fit their contents,
-  and connect related clips with removable wires.
+  and connect related clips with removable, animated sagging cables.
 - Stores clips, appearance, positions, and links locally in SQLite.
 
 Clipboard Space currently handles text clips. It does not upload clipboard
@@ -51,9 +52,9 @@ access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
 
 - Click **Copy** on a card to put its text on the clipboard.
 - Click **Pin** to keep a clip beyond the retention period.
-- Drag cards to arrange them, or drag empty space to pan the canvas. Scroll the
-  mouse wheel to zoom around the pointer, or use the toolbar zoom controls to
-  change the canvas scale.
+- Drag cards to arrange them across the expandable workspace, or drag empty
+  space to pan. Linked cables follow cards as you move them. Scroll the mouse
+  wheel to zoom around the pointer, or use the toolbar zoom controls.
 - Use the `−`/`+` controls on each card to change its text size, click its
   color dot to choose a background, or drag the lower-right corner to resize.
 - Click **Link** on one card and then click another card to connect them.

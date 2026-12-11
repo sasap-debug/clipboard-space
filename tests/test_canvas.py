@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -101,6 +101,31 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
         self.assertNotEqual(after, before)
         self.assertFalse(item.isSelected())
 
+    def test_canvas_expands_to_include_items_beyond_initial_bounds(self) -> None:
+        initial = self.canvas.sceneRect()
+
+        self.canvas.ensure_scene_contains(QRectF(1_000_000, -2_000_000, 260, 184))
+
+        expanded = self.canvas.sceneRect()
+        self.assertGreater(expanded.right(), initial.right())
+        self.assertLess(expanded.top(), initial.top())
+        self.assertTrue(expanded.contains(QRectF(1_000_000, -2_000_000, 260, 184)))
+
+    def test_panning_into_a_boundary_expands_the_canvas(self) -> None:
+        initial = self.canvas.sceneRect()
+
+        self.canvas.horizontalScrollBar().setValue(
+            self.canvas.horizontalScrollBar().maximum()
+        )
+        self.canvas.verticalScrollBar().setValue(
+            self.canvas.verticalScrollBar().maximum()
+        )
+        self.app.processEvents()
+
+        expanded = self.canvas.sceneRect()
+        self.assertGreater(expanded.right(), initial.right())
+        self.assertGreater(expanded.bottom(), initial.bottom())
+
     def test_main_window_percentage_tracks_wheel_and_toolbar_zoom(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             with patch.dict(
@@ -151,6 +176,64 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
                     self.assertIsNotNone(window.store.get_by_content("keep this"))
                     self.assertEqual(
                         window.settings.value("retention_seconds"), "never"
+                    )
+                finally:
+                    window.close()
+                    self.app.processEvents()
+
+    def test_linked_cable_tracks_and_jiggles_when_a_card_moves(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ):
+                window = MainWindow()
+                try:
+                    first = window.store.add("first", "clipboard")
+                    second = window.store.add("second", "clipboard")
+                    window.store.link(first.id, second.id)
+                    window.refresh_canvas()
+                    wire = window.wires[0]
+                    card = next(card for card in window.cards if card.clip.id == first.id)
+
+                    start_path = wire.path()
+                    start_point = start_path.pointAtPercent(0.5)
+                    start = window.canvas.mapFromScene(
+                        card.mapToScene(QPointF(120, 80))
+                    )
+                    end = start + QPoint(120, 70)
+                    QTest.mousePress(
+                        window.canvas.viewport(),
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                        start,
+                    )
+                    QTest.mouseMove(window.canvas.viewport(), end, 100)
+                    self.app.processEvents()
+                    moved_path = wire.path()
+                    moved_point = moved_path.pointAtPercent(0.5)
+
+                    QTest.mouseRelease(
+                        window.canvas.viewport(),
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                        end,
+                    )
+                    self.app.processEvents()
+
+                    self.assertNotEqual(moved_point, start_point)
+                    self.assertNotEqual(card.pos(), QPointF(0, 0))
+                    self.assertGreater(
+                        moved_path.elementAt(1).y,
+                        moved_path.pointAtPercent(0).y(),
+                    )
+                    window._animate_wires()
+                    self.assertNotEqual(
+                        wire.path().elementAt(1).y,
+                        moved_path.elementAt(1).y,
                     )
                 finally:
                     window.close()
