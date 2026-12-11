@@ -11,8 +11,8 @@ draggable 2D workspace. Pin the items you want to keep; let the rest expire.
 - Captures text from the regular clipboard and the Wayland primary selection.
 - Waits for a primary selection to settle before saving it, avoiding a trail of
   partial selections while text is being highlighted.
-- Keeps pinned clips indefinitely and expires unpinned clips according to the
-  selected retention period.
+- Keeps pinned clips indefinitely and lets you choose a retention period for
+  unpinned clips, including keeping them indefinitely.
 - Search clips, copy them back to the clipboard, drag them around the canvas,
   and zoom in or out.
 - Adjust each card's text zoom and color, resize cards to fit their contents,
@@ -59,7 +59,8 @@ access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
 - Click **Link** on one card and then click another card to connect them.
   Click a wire to remove it.
 - Search filters the visible cards. Choose a retention period in the toolbar;
-  it applies to new and refreshed unpinned clips.
+  it applies to new and refreshed unpinned clips. Select **Indefinitely** to
+  stop expiring unpinned clips.
 
 The default retention is 24 hours. Clips are saved under
 `~/.local/share/clipboard-space/clips.sqlite3`.

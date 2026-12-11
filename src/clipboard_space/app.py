@@ -37,7 +37,7 @@ RETENTION_OPTIONS: tuple[tuple[str, int | None], ...] = (
     ("6 hours", 6 * 60 * 60),
     ("24 hours", 24 * 60 * 60),
     ("7 days", 7 * 24 * 60 * 60),
-    ("Never", None),
+    ("Indefinitely", None),
 )
 
 

@@ -7,7 +7,13 @@ from unittest.mock import patch
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QGraphicsItem, QGraphicsScene, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QGraphicsItem,
+    QGraphicsScene,
+    QPushButton,
+)
 
 from clipboard_space.app import ClipboardCanvas, MainWindow
 
@@ -118,6 +124,34 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
 
                     percentage.click()
                     self.assertEqual(percentage.text(), "100%")
+                finally:
+                    window.close()
+                    self.app.processEvents()
+
+    def test_indefinite_retention_keeps_unpinned_clips(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ):
+                window = MainWindow()
+                try:
+                    retention = window.findChild(QComboBox)
+                    indefinite_index = retention.findText("Indefinitely")
+                    self.assertGreaterEqual(indefinite_index, 0)
+                    retention.setCurrentIndex(indefinite_index)
+
+                    clip = window.store.add("keep this", "clipboard")
+
+                    self.assertIsNone(clip.expires_at)
+                    self.assertEqual(window.store.prune_expired(now=clip.last_used + 10**9), 0)
+                    self.assertIsNotNone(window.store.get_by_content("keep this"))
+                    self.assertEqual(
+                        window.settings.value("retention_seconds"), "never"
+                    )
                 finally:
                     window.close()
                     self.app.processEvents()
