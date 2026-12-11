@@ -1,10 +1,14 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication, QGraphicsScene
+from PySide6.QtWidgets import QApplication, QGraphicsScene, QPushButton
 
-from clipboard_space.app import ClipboardCanvas
+from clipboard_space.app import ClipboardCanvas, MainWindow
 
 
 class ClipboardCanvasWheelTests(unittest.TestCase):
@@ -24,7 +28,12 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
         self.app.processEvents()
 
     def send_wheel(self, position: QPoint, delta: int) -> None:
-        global_position = self.canvas.viewport().mapToGlobal(position)
+        self.send_wheel_to(self.canvas, position, delta)
+
+    def send_wheel_to(
+        self, canvas: ClipboardCanvas, position: QPoint, delta: int
+    ) -> None:
+        global_position = canvas.viewport().mapToGlobal(position)
         event = QWheelEvent(
             QPointF(position),
             QPointF(global_position),
@@ -35,7 +44,7 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
             Qt.ScrollPhase.ScrollUpdate,
             False,
         )
-        self.app.sendEvent(self.canvas.viewport(), event)
+        self.app.sendEvent(canvas.viewport(), event)
 
     def test_wheel_zooms_in_and_out_without_control(self) -> None:
         self.send_wheel(QPoint(180, 130), 120)
@@ -52,6 +61,33 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
 
         scene_point_after = self.canvas.mapToScene(cursor)
         self.assertLess((scene_point_after - scene_point_before).manhattanLength(), 2)
+
+    def test_main_window_percentage_tracks_wheel_and_toolbar_zoom(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ):
+                window = MainWindow()
+                try:
+                    window.show()
+                    self.app.processEvents()
+                    percentage = window.findChild(QPushButton, "zoomPercentage")
+
+                    self.send_wheel_to(window.canvas, QPoint(240, 180), 120)
+                    self.assertEqual(percentage.text(), "115%")
+
+                    window.findChild(QPushButton, "zoomIn").click()
+                    self.assertEqual(percentage.text(), "132%")
+
+                    percentage.click()
+                    self.assertEqual(percentage.text(), "100%")
+                finally:
+                    window.close()
+                    self.app.processEvents()
 
 
 if __name__ == "__main__":

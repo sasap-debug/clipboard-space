@@ -8,7 +8,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -279,6 +279,8 @@ class WireItem(QGraphicsPathItem):
 
 
 class ClipboardCanvas(QGraphicsView):
+    zoom_changed = Signal(float)
+
     def __init__(self, scene: QGraphicsScene) -> None:
         super().__init__(scene)
         self.setObjectName("canvas")
@@ -298,23 +300,33 @@ class ClipboardCanvas(QGraphicsView):
             event.ignore()
             return
 
-        current_scale = self.transform().m11()
         factor = 1.15 ** (delta / 120)
+        self.zoom_by(factor, event.position().toPoint())
+        event.accept()
+
+    def zoom_by(self, factor: float, cursor: QPoint | None = None) -> None:
+        current_scale = self.transform().m11()
         target_scale = min(3.0, max(0.25, current_scale * factor))
         factor = target_scale / current_scale
         if factor != 1.0:
-            cursor = event.position().toPoint()
-            scene_point = self.mapToScene(cursor)
+            if cursor is not None:
+                scene_point = self.mapToScene(cursor)
             self.scale(factor, factor)
-            scaled_scene_point = self.mapToScene(cursor)
-            offset = scene_point - scaled_scene_point
-            self.horizontalScrollBar().setValue(
-                self.horizontalScrollBar().value() + round(offset.x() * target_scale)
-            )
-            self.verticalScrollBar().setValue(
-                self.verticalScrollBar().value() + round(offset.y() * target_scale)
-            )
-        event.accept()
+            if cursor is not None:
+                scaled_scene_point = self.mapToScene(cursor)
+                offset = scene_point - scaled_scene_point
+                self.horizontalScrollBar().setValue(
+                    self.horizontalScrollBar().value()
+                    + round(offset.x() * target_scale)
+                )
+                self.verticalScrollBar().setValue(
+                    self.verticalScrollBar().value()
+                    + round(offset.y() * target_scale)
+                )
+            self.zoom_changed.emit(target_scale)
+
+    def reset_zoom(self) -> None:
+        self.zoom_by(1.0 / self.transform().m11())
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawBackground(painter, rect)
@@ -399,16 +411,22 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(self.retention)
 
         zoom_out = QPushButton("−")
+        zoom_out.setObjectName("zoomOut")
         zoom_out.setToolTip("Zoom out")
-        zoom_out.clicked.connect(lambda: self.canvas.scale(1 / 1.15, 1 / 1.15))
+        zoom_out.clicked.connect(lambda: self.canvas.zoom_by(1 / 1.15))
         toolbar.addWidget(zoom_out)
         zoom_reset = QPushButton("100%")
+        zoom_reset.setObjectName("zoomPercentage")
         zoom_reset.setToolTip("Reset zoom")
-        zoom_reset.clicked.connect(self.canvas.resetTransform)
+        zoom_reset.clicked.connect(self.canvas.reset_zoom)
+        self.canvas.zoom_changed.connect(
+            lambda scale: zoom_reset.setText(f"{scale:.0%}")
+        )
         toolbar.addWidget(zoom_reset)
         zoom_in = QPushButton("+")
+        zoom_in.setObjectName("zoomIn")
         zoom_in.setToolTip("Zoom in")
-        zoom_in.clicked.connect(lambda: self.canvas.scale(1.15, 1.15))
+        zoom_in.clicked.connect(lambda: self.canvas.zoom_by(1.15))
         toolbar.addWidget(zoom_in)
         layout.addLayout(toolbar)
         layout.addWidget(self.canvas, 1)
