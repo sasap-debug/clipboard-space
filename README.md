@@ -26,10 +26,9 @@ contents or use a remote service.
 ## Install and run
 
 ```sh
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-clipboard-space
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/clipboard-space
 ```
 
 To add it to the KDE application launcher, install the desktop entry:
@@ -58,6 +57,7 @@ The default retention is 24 hours. Clips are saved under
 ## Development
 
 ```sh
-python -m pip install -e '.[test]'
-python -m unittest discover -s tests
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[test]'
+.venv/bin/python -m unittest discover -s tests
 ```
