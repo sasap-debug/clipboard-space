@@ -285,18 +285,36 @@ class ClipboardCanvas(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
-        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setBackgroundBrush(QColor("#111722"))
         self.setSceneRect(-1600, -1200, 3600, 2800)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
-            self.scale(factor, factor)
-            event.accept()
+        delta = event.angleDelta().y()
+        if delta == 0:
+            delta = event.pixelDelta().y()
+        if delta == 0:
+            event.ignore()
             return
-        super().wheelEvent(event)
+
+        current_scale = self.transform().m11()
+        factor = 1.15 ** (delta / 120)
+        target_scale = min(3.0, max(0.25, current_scale * factor))
+        factor = target_scale / current_scale
+        if factor != 1.0:
+            cursor = event.position().toPoint()
+            scene_point = self.mapToScene(cursor)
+            self.scale(factor, factor)
+            scaled_scene_point = self.mapToScene(cursor)
+            offset = scene_point - scaled_scene_point
+            self.horizontalScrollBar().setValue(
+                self.horizontalScrollBar().value() + round(offset.x() * target_scale)
+            )
+            self.verticalScrollBar().setValue(
+                self.verticalScrollBar().value() + round(offset.y() * target_scale)
+            )
+        event.accept()
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawBackground(painter, rect)
