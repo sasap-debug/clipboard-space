@@ -12,7 +12,9 @@ draggable 2D workspace. Pin the items you want to keep; let the rest expire.
   selected retention period.
 - Search clips, copy them back to the clipboard, drag them around the canvas,
   and zoom in or out.
-- Stores clips and canvas positions locally in SQLite.
+- Adjust each card's text zoom and color, resize cards to fit their contents,
+  and connect related clips with removable wires.
+- Stores clips, appearance, positions, and links locally in SQLite.
 
 Clipboard Space currently handles text clips. It does not upload clipboard
 contents or use a remote service.
@@ -48,6 +50,10 @@ access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
 - Click **Pin** to keep a clip beyond the retention period.
 - Drag cards to arrange them; use the zoom controls or Ctrl+mouse wheel to
   change the canvas scale.
+- Use the `−`/`+` controls on each card to change its text size, click its
+  color dot to choose a background, or drag the lower-right corner to resize.
+- Click **Link** on one card and then click another card to connect them.
+  Click a wire to remove it.
 - Search filters the visible cards. Choose a retention period in the toolbar;
   it applies to new and refreshed unpinned clips.
 

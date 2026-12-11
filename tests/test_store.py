@@ -48,6 +48,63 @@ class ClipStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.add(" \n\t", "primary", now=100))
         self.assertEqual(self.store.all(), [])
 
+    def test_appearance_settings_are_persistent(self) -> None:
+        clip = self.store.add("styled", "clipboard")
+
+        self.store.set_appearance(
+            clip.id, width=340, height=230, zoom=1.25, color="#345678"
+        )
+
+        updated = self.store.get_by_content("styled")
+        self.assertEqual(
+            (updated.width, updated.height, updated.zoom, updated.color),
+            (340, 230, 1.25, "#345678"),
+        )
+
+    def test_links_are_undirected_deduplicated_and_removed_with_a_clip(self) -> None:
+        first = self.store.add("first", "clipboard")
+        second = self.store.add("second", "clipboard")
+
+        self.assertTrue(self.store.link(first.id, second.id))
+        self.assertFalse(self.store.link(second.id, first.id))
+        self.assertFalse(self.store.link(first.id, first.id))
+        self.assertEqual(self.store.links(), [(first.id, second.id)])
+
+        self.store.delete(first.id)
+        self.assertEqual(self.store.links(), [])
+
+    def test_existing_database_gets_appearance_columns(self) -> None:
+        path = Path(self.temp_dir.name) / "legacy.sqlite3"
+        import sqlite3
+
+        connection = sqlite3.connect(path)
+        connection.execute(
+            """
+            CREATE TABLE clips (
+                id INTEGER PRIMARY KEY, content TEXT NOT NULL UNIQUE,
+                created_at REAL NOT NULL, last_used REAL NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0, expires_at REAL,
+                x REAL NOT NULL, y REAL NOT NULL, source TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO clips VALUES
+                (1, 'legacy', 100, 100, 0, NULL, 10, 20, 'clipboard')
+            """
+        )
+        connection.commit()
+        connection.close()
+
+        legacy_store = ClipStore(path, 60)
+        try:
+            clip = legacy_store.get_by_content("legacy")
+            self.assertEqual((clip.width, clip.height, clip.zoom), (260, 184, 1))
+            self.assertEqual(clip.color, "#1a2231")
+        finally:
+            legacy_store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,10 @@ class Clip:
     x: float
     y: float
     source: str
+    width: float
+    height: float
+    zoom: float
+    color: str
 
 
 class ClipStore:
@@ -26,6 +30,7 @@ class ClipStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute(
             """
             CREATE TABLE IF NOT EXISTS clips (
@@ -37,7 +42,34 @@ class ClipStore:
                 expires_at REAL,
                 x REAL NOT NULL,
                 y REAL NOT NULL,
-                source TEXT NOT NULL
+                source TEXT NOT NULL,
+                width REAL NOT NULL DEFAULT 260,
+                height REAL NOT NULL DEFAULT 184,
+                zoom REAL NOT NULL DEFAULT 1,
+                color TEXT NOT NULL DEFAULT '#1a2231'
+            )
+            """
+        )
+        columns = {
+            row["name"] for row in self.connection.execute("PRAGMA table_info(clips)")
+        }
+        for name, declaration in (
+            ("width", "REAL NOT NULL DEFAULT 260"),
+            ("height", "REAL NOT NULL DEFAULT 184"),
+            ("zoom", "REAL NOT NULL DEFAULT 1"),
+            ("color", "TEXT NOT NULL DEFAULT '#1a2231'"),
+        ):
+            if name not in columns:
+                self.connection.execute(
+                    f"ALTER TABLE clips ADD COLUMN {name} {declaration}"
+                )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS clip_links (
+                source_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+                PRIMARY KEY (source_id, target_id),
+                CHECK (source_id < target_id)
             )
             """
         )
@@ -112,6 +144,61 @@ class ClipStore:
         )
         self.connection.commit()
 
+    def set_appearance(
+        self,
+        clip_id: int,
+        *,
+        width: float | None = None,
+        height: float | None = None,
+        zoom: float | None = None,
+        color: str | None = None,
+    ) -> None:
+        updates = {
+            key: value
+            for key, value in {
+                "width": width,
+                "height": height,
+                "zoom": zoom,
+                "color": color,
+            }.items()
+            if value is not None
+        }
+        if not updates:
+            return
+        assignments = ", ".join(f"{key} = ?" for key in updates)
+        self.connection.execute(
+            f"UPDATE clips SET {assignments} WHERE id = ?",
+            (*updates.values(), clip_id),
+        )
+        self.connection.commit()
+
+    def link(self, first_id: int, second_id: int) -> bool:
+        if first_id == second_id:
+            return False
+        source_id, target_id = sorted((first_id, second_id))
+        cursor = self.connection.execute(
+            "INSERT OR IGNORE INTO clip_links (source_id, target_id) VALUES (?, ?)",
+            (source_id, target_id),
+        )
+        self.connection.commit()
+        return cursor.rowcount > 0
+
+    def unlink(self, first_id: int, second_id: int) -> None:
+        source_id, target_id = sorted((first_id, second_id))
+        self.connection.execute(
+            "DELETE FROM clip_links WHERE source_id = ? AND target_id = ?",
+            (source_id, target_id),
+        )
+        self.connection.commit()
+
+    def links(self) -> list[tuple[int, int]]:
+        return [
+            (row["source_id"], row["target_id"])
+            for row in self.connection.execute(
+                "SELECT source_id, target_id FROM clip_links"
+            )
+        ]
+
     def delete(self, clip_id: int) -> None:
         self.connection.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
         self.connection.commit()
@@ -140,4 +227,8 @@ class ClipStore:
             x=row["x"],
             y=row["y"],
             source=row["source"],
+            width=row["width"],
+            height=row["height"],
+            zoom=row["zoom"],
+            color=row["color"],
         )

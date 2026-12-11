@@ -5,14 +5,17 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QWheelEvent
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QColorDialog,
     QComboBox,
     QGraphicsItem,
+    QGraphicsPathItem,
     QGraphicsScene,
     QGraphicsView,
     QHBoxLayout,
@@ -41,6 +44,8 @@ RETENTION_OPTIONS: tuple[tuple[str, int | None], ...] = (
 class ClipCard(QGraphicsItem):
     WIDTH = 260.0
     HEIGHT = 184.0
+    MIN_WIDTH = 200.0
+    MIN_HEIGHT = 150.0
 
     def __init__(
         self,
@@ -49,6 +54,11 @@ class ClipCard(QGraphicsItem):
         on_pin,
         on_delete,
         on_move,
+        on_resize,
+        on_zoom,
+        on_color,
+        on_link,
+        on_card_click,
     ) -> None:
         super().__init__()
         self.clip = clip
@@ -56,85 +66,189 @@ class ClipCard(QGraphicsItem):
         self.on_pin = on_pin
         self.on_delete = on_delete
         self.on_move = on_move
+        self.on_resize = on_resize
+        self.on_zoom = on_zoom
+        self.on_color = on_color
+        self.on_link = on_link
+        self.on_card_click = on_card_click
         self._press_scene_pos: QPointF | None = None
+        self._resize_start: QPointF | None = None
+        self._resize_size: tuple[float, float] | None = None
+        self._resizing = False
         self.setPos(clip.x, clip.y)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+        self.setAcceptHoverEvents(True)
+        self.setToolTip(
+            "Click the color dot to change this card; drag the lower-right corner to resize."
+        )
         self.setZValue(1 if clip.pinned else 0)
 
     def boundingRect(self) -> QRectF:
-        return QRectF(0, 0, self.WIDTH, self.HEIGHT)
+        return QRectF(0, 0, self.clip.width, self.clip.height)
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         rect = self.boundingRect()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#40506a" if self.clip.pinned else "#303b50"), 1.2))
-        painter.setBrush(QColor("#202b3d" if self.clip.pinned else "#1a2231"))
+        painter.setPen(QPen(QColor("#86a7d2" if self.clip.pinned else "#303b50"), 1.2))
+        painter.setBrush(QColor(self.clip.color))
         painter.drawRoundedRect(rect, 12, 12)
 
         painter.setPen(QColor("#dce8f8"))
         painter.setFont(QFont("Sans Serif", 9, QFont.Weight.DemiBold))
         badge = "PINNED" if self.clip.pinned else self.clip.source.upper()
-        painter.drawText(QRectF(13, 9, 130, 24), Qt.AlignmentFlag.AlignVCenter, badge)
+        painter.drawText(QRectF(13, 9, self.clip.width - 158, 24), Qt.AlignmentFlag.AlignVCenter, badge)
 
-        pin_rect = QRectF(self.WIDTH - 78, 8, 48, 25)
+        painter.setBrush(QColor("#93b7e5"))
+        painter.setPen(QPen(QColor("#dce8f8"), 1))
+        painter.drawEllipse(QRectF(self.clip.width - 130, 14, 12, 12))
+
+        pin_rect = QRectF(self.clip.width - 82, 8, 48, 25)
         painter.setPen(QColor("#96a9c5"))
         painter.setFont(QFont("Sans Serif", 8))
         painter.drawText(
             pin_rect, Qt.AlignmentFlag.AlignCenter, "Unpin" if self.clip.pinned else "Pin"
         )
         painter.drawText(
-            QRectF(self.WIDTH - 29, 8, 20, 25), Qt.AlignmentFlag.AlignCenter, "×"
+            QRectF(self.clip.width - 29, 8, 20, 25), Qt.AlignmentFlag.AlignCenter, "×"
         )
 
+        content_rect = QRectF(13, 40, self.clip.width - 26, self.clip.height - 82)
+        painter.save()
+        painter.setClipRect(content_rect)
         painter.setPen(QColor("#e6edf7"))
-        painter.setFont(QFont("Monospace", 9))
+        painter.setFont(QFont("Monospace", max(6, round(9 * self.clip.zoom))))
         preview = self.clip.content[:1200]
         if len(self.clip.content) > len(preview):
             preview += "…"
         painter.drawText(
-            QRectF(13, 42, self.WIDTH - 26, 98),
+            content_rect,
             Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextExpandTabs,
             preview,
         )
+        painter.restore()
 
         painter.setPen(QColor("#9aabc2"))
         painter.setFont(QFont("Sans Serif", 8))
         painter.drawText(
-            QRectF(13, self.HEIGHT - 34, 96, 22),
+            QRectF(13, self.clip.height - 34, 42, 22),
             Qt.AlignmentFlag.AlignVCenter,
             "Copy",
         )
-        relative = self._relative_time(self.clip.last_used)
         painter.drawText(
-            QRectF(72, self.HEIGHT - 34, self.WIDTH - 84, 22),
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-            relative,
+            QRectF(52, self.clip.height - 34, 38, 22),
+            Qt.AlignmentFlag.AlignVCenter,
+            "Link",
         )
+        painter.drawText(
+            QRectF(98, self.clip.height - 34, 22, 22),
+            Qt.AlignmentFlag.AlignCenter,
+            "−",
+        )
+        painter.drawText(
+            QRectF(121, self.clip.height - 34, 22, 22),
+            Qt.AlignmentFlag.AlignCenter,
+            "+",
+        )
+        painter.drawText(
+            QRectF(143, self.clip.height - 34, 32, 22),
+            Qt.AlignmentFlag.AlignCenter,
+            f"{self.clip.zoom:.1f}×",
+        )
+        relative = self._relative_time(self.clip.last_used)
+        if self.clip.width >= 260:
+            painter.drawText(
+                QRectF(175, self.clip.height - 34, self.clip.width - 205, 22),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                relative,
+            )
+        painter.setPen(QPen(QColor("#96a9c2"), 1.5))
+        grip_x, grip_y = self.clip.width - 13, self.clip.height - 13
+        painter.drawLine(QPointF(grip_x + 7, grip_y), QPointF(grip_x, grip_y + 7))
+        painter.drawLine(QPointF(grip_x + 11, grip_y), QPointF(grip_x, grip_y + 11))
 
     def mousePressEvent(self, event) -> None:
         self._press_scene_pos = event.scenePos()
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self._resize_handle(event.pos())
+        ):
+            self._resizing = True
+            self._resize_start = event.scenePos()
+            self._resize_size = (self.clip.width, self.clip.height)
+            event.accept()
+            return
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event) -> None:
+        if self._resizing and self._resize_start and self._resize_size:
+            delta = event.scenePos() - self._resize_start
+            width = max(self.MIN_WIDTH, self._resize_size[0] + delta.x())
+            height = max(self.MIN_HEIGHT, self._resize_size[1] + delta.y())
+            self.prepareGeometryChange()
+            self.clip = replace(self.clip, width=width, height=height)
+            self.update()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event) -> None:
+        was_resizing = self._resizing
         moved = (
             self._press_scene_pos is not None
             and (event.scenePos() - self._press_scene_pos).manhattanLength() > 4
         )
+        self._resizing = False
         super().mouseReleaseEvent(event)
-        if not moved:
+        if was_resizing:
+            self.on_resize(self.clip, self.clip.width, self.clip.height)
+        elif not moved:
             pos = event.pos()
-            if pos.x() >= self.WIDTH - 82 and pos.y() <= 38:
-                if pos.x() >= self.WIDTH - 38:
-                    self.on_delete(self.clip)
-                else:
-                    self.on_pin(self.clip)
-            elif pos.y() >= self.HEIGHT - 40:
-                self.on_copy(self.clip)
+            if self.on_card_click(self.clip):
+                pass
+            elif pos.y() <= 38 and pos.x() >= self.clip.width - 38:
+                self.on_delete(self.clip)
+            elif pos.y() <= 38 and pos.x() >= self.clip.width - 82:
+                self.on_pin(self.clip)
+            elif pos.y() <= 38 and pos.x() >= self.clip.width - 140:
+                self.on_color(self.clip)
+            elif pos.y() >= self.clip.height - 42:
+                if pos.x() < 50:
+                    self.on_copy(self.clip)
+                elif pos.x() < 94:
+                    self.on_link(self.clip)
+                elif 98 <= pos.x() < 121:
+                    self._change_zoom(-0.1)
+                elif 121 <= pos.x() < 144:
+                    self._change_zoom(0.1)
         if moved:
             self.on_move(self.clip, self.pos().x(), self.pos().y())
         self._press_scene_pos = None
+        self._resize_start = None
+        self._resize_size = None
+
+    def hoverMoveEvent(self, event) -> None:
+        self.setCursor(
+            Qt.CursorShape.SizeFDiagCursor
+            if self._resize_handle(event.pos())
+            else Qt.CursorShape.ArrowCursor
+        )
+        super().hoverMoveEvent(event)
+
+    def _change_zoom(self, delta: float) -> None:
+        zoom = min(1.8, max(0.7, round(self.clip.zoom + delta, 1)))
+        if zoom == self.clip.zoom:
+            return
+        self.clip = replace(self.clip, zoom=zoom)
+        self.on_zoom(self.clip, zoom)
+        self.update()
+
+    def _resize_handle(self, pos: QPointF) -> bool:
+        return (
+            pos.x() >= self.clip.width - 16
+            and pos.y() >= self.clip.height - 16
+        )
 
     @staticmethod
     def _relative_time(timestamp: float) -> str:
@@ -146,6 +260,22 @@ class ClipCard(QGraphicsItem):
         if seconds < 86400:
             return f"{seconds // 3600}h ago"
         return f"{seconds // 86400}d ago"
+
+
+class WireItem(QGraphicsPathItem):
+    def __init__(self, path: QPainterPath, first_id: int, second_id: int, on_delete) -> None:
+        super().__init__(path)
+        self.first_id = first_id
+        self.second_id = second_id
+        self.on_delete = on_delete
+        self.setPen(QPen(QColor("#6c9bd2"), 2.5))
+        self.setZValue(-1)
+        self.setToolTip("Click to unlink these clips")
+        self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
+
+    def mousePressEvent(self, event) -> None:
+        self.on_delete(self.first_id, self.second_id)
+        event.accept()
 
 
 class ClipboardCanvas(QGraphicsView):
@@ -210,6 +340,8 @@ class MainWindow(QMainWindow):
         self.scene = QGraphicsScene(self)
         self.canvas = ClipboardCanvas(self.scene)
         self.cards: list[ClipCard] = []
+        self.wires: list[WireItem] = []
+        self.pending_link_id: int | None = None
         self._build_ui()
         self._load_retention()
         self.refresh_canvas()
@@ -314,6 +446,7 @@ class MainWindow(QMainWindow):
     def refresh_canvas(self) -> None:
         self.scene.clear()
         self.cards.clear()
+        self.wires.clear()
         for clip in self.store.all():
             card = ClipCard(
                 clip,
@@ -321,11 +454,51 @@ class MainWindow(QMainWindow):
                 self._toggle_pin,
                 self._delete_clip,
                 self._move_clip,
+                self._resize_clip,
+                self._zoom_clip,
+                self._color_clip,
+                self._start_link,
+                self._card_clicked,
             )
             self.scene.addItem(card)
             self.cards.append(card)
+        self._refresh_wires()
         self._filter_cards(self.search.text() if hasattr(self, "search") else "")
         self.status.setText(f"{len(self.cards)} clips · drag cards to arrange the space")
+
+    def _refresh_wires(self) -> None:
+        for wire in self.wires:
+            if wire.scene() is self.scene:
+                self.scene.removeItem(wire)
+        self.wires.clear()
+        cards_by_id = {card.clip.id: card for card in self.cards}
+        for first_id, second_id in self.store.links():
+            first = cards_by_id.get(first_id)
+            second = cards_by_id.get(second_id)
+            if first is None or second is None:
+                continue
+            first_rect, second_rect = first.boundingRect(), second.boundingRect()
+            first_center = first.mapToScene(first_rect.center())
+            second_center = second.mapToScene(second_rect.center())
+            direction = 1 if second_center.x() >= first_center.x() else -1
+            start = QPointF(
+                first_center.x() + direction * first_rect.width() / 2,
+                first_center.y(),
+            )
+            end = QPointF(
+                second_center.x() - direction * second_rect.width() / 2,
+                second_center.y(),
+            )
+            bend = max(50.0, abs(end.x() - start.x()) * 0.45)
+            path = QPainterPath(start)
+            path.cubicTo(
+                QPointF(start.x() + direction * bend, start.y()),
+                QPointF(end.x() - direction * bend, end.y()),
+                end,
+            )
+            wire = WireItem(path, first_id, second_id, self._unlink_clips)
+            self.scene.addItem(wire)
+            self.wires.append(wire)
 
     def _filter_cards(self, query: str) -> None:
         normalized = query.casefold().strip()
@@ -375,6 +548,52 @@ class MainWindow(QMainWindow):
 
     def _move_clip(self, clip: Clip, x: float, y: float) -> None:
         self.store.set_position(clip.id, x, y)
+        self._refresh_wires()
+
+    def _resize_clip(self, clip: Clip, width: float, height: float) -> None:
+        self.store.set_appearance(clip.id, width=width, height=height)
+        self._refresh_wires()
+
+    def _zoom_clip(self, clip: Clip, zoom: float) -> None:
+        self.store.set_appearance(clip.id, zoom=zoom)
+
+    def _color_clip(self, clip: Clip) -> None:
+        color = QColorDialog.getColor(QColor(clip.color), self, "Choose clip color")
+        if not color.isValid():
+            return
+        self.store.set_appearance(clip.id, color=color.name())
+        card = next((card for card in self.cards if card.clip.id == clip.id), None)
+        if card is not None:
+            card.clip = replace(card.clip, color=color.name())
+            card.update()
+
+    def _start_link(self, clip: Clip) -> None:
+        if self.pending_link_id == clip.id:
+            self.pending_link_id = None
+            self.status.setText("Link cancelled.")
+        else:
+            self.pending_link_id = clip.id
+            self.status.setText("Link selected · click another clip to connect")
+
+    def _card_clicked(self, clip: Clip) -> bool:
+        if self.pending_link_id is None:
+            return False
+        if self.pending_link_id == clip.id:
+            self.pending_link_id = None
+            self.status.setText("Link cancelled.")
+            return True
+        created = self.store.link(self.pending_link_id, clip.id)
+        self.pending_link_id = None
+        self._refresh_wires()
+        self.status.setText(
+            "Clips connected." if created else "Those clips are already connected."
+        )
+        return True
+
+    def _unlink_clips(self, first_id: int, second_id: int) -> None:
+        self.store.unlink(first_id, second_id)
+        QTimer.singleShot(0, self._refresh_wires)
+        self.status.setText("Clip link removed.")
 
     def _expire_old_clips(self) -> None:
         if self.store.prune_expired():
