@@ -37,15 +37,22 @@ python3 -m venv .venv
 .venv/bin/clipboard-space
 ```
 
-To add it to the KDE application launcher, install the desktop entry:
+To add it to the KDE application launcher, install the desktop entry with the
+virtual environment's absolute executable path:
 
 ```sh
-mkdir -p ~/.local/share/applications
-cp data/clipboard-space.desktop ~/.local/share/applications/
+.venv/bin/python scripts/install_desktop_entry.py --executable .venv/bin/clipboard-space
 ```
 
-For a KDE launcher install, use `pipx install .` instead of the virtual
-environment install, then copy the desktop entry as above. The app needs
+If installed with pipx, use:
+
+```sh
+pipx install .
+python3 scripts/install_desktop_entry.py --executable ~/.local/bin/clipboard-space
+```
+
+The installer writes an absolute executable path into the desktop entry,
+because KDE launchers may not inherit the terminal's `PATH`. The app needs
 access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
 
 ## Using the workspace
