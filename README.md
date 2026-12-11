@@ -1,2 +1,63 @@
-# clipboard-space
-A spatial clipboard manager for Wayland with pinned and expiring clips, zoomable 2D workspace, and primary-selection handling.
+# Clipboard Space
+
+A desktop clipboard manager for Wayland that lays text clips out in a zoomable,
+draggable 2D workspace. Pin the items you want to keep; let the rest expire.
+
+## Features
+
+- Captures text from the regular clipboard and the Wayland primary selection.
+- Waits for a primary selection to settle before saving it, avoiding a trail of
+  partial selections while text is being highlighted.
+- Keeps pinned clips indefinitely and expires unpinned clips according to the
+  selected retention period.
+- Search clips, copy them back to the clipboard, drag them around the canvas,
+  and zoom in or out.
+- Stores clips and canvas positions locally in SQLite.
+
+Clipboard Space currently handles text clips. It does not upload clipboard
+contents or use a remote service.
+
+## Requirements
+
+- Linux running a Wayland compositor
+- Python 3.10+
+- `wl-clipboard` (`wl-paste` and `wl-copy`)
+
+## Install and run
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+clipboard-space
+```
+
+To add it to the KDE application launcher, install the desktop entry:
+
+```sh
+mkdir -p ~/.local/share/applications
+cp data/clipboard-space.desktop ~/.local/share/applications/
+```
+
+For a KDE launcher install, use `pipx install .` instead of the virtual
+environment install, then copy the desktop entry as above. The app needs
+access to the Wayland session and `wl-paste`/`wl-copy` in `PATH`.
+
+## Using the workspace
+
+- Click **Copy** on a card to put its text on the clipboard.
+- Click **Pin** to keep a clip beyond the retention period.
+- Drag cards to arrange them; use the zoom controls or Ctrl+mouse wheel to
+  change the canvas scale.
+- Search filters the visible cards. Choose a retention period in the toolbar;
+  it applies to new and refreshed unpinned clips.
+
+The default retention is 24 hours. Clips are saved under
+`~/.local/share/clipboard-space/clips.sqlite3`.
+
+## Development
+
+```sh
+python -m pip install -e '.[test]'
+python -m unittest discover -s tests
+```
