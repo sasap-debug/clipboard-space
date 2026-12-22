@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsScene,
     QPushButton,
+    QSystemTrayIcon,
 )
 
 from clipboard_space.app import ClipboardCanvas, MainWindow
@@ -179,6 +180,81 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
                     )
                 finally:
                     window.close()
+                    self.app.processEvents()
+
+    def test_shortcut_toggles_window_to_and_from_tray(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ), patch.object(
+                QSystemTrayIcon, "isSystemTrayAvailable", return_value=True
+            ):
+                window = MainWindow()
+                try:
+                    window.show()
+                    self.app.processEvents()
+
+                    window.toggle_tray_visibility()
+                    self.assertFalse(window.isVisible())
+
+                    window.toggle_tray_visibility()
+                    self.assertTrue(window.isVisible())
+                finally:
+                    window._quit()
+                    self.app.processEvents()
+
+    def test_close_hides_window_until_tray_quit_action(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ), patch.object(
+                QSystemTrayIcon, "isSystemTrayAvailable", return_value=True
+            ):
+                window = MainWindow()
+                try:
+                    window.show()
+                    self.app.processEvents()
+
+                    window.close()
+                    self.assertFalse(window.isVisible())
+                    self.assertFalse(window._quit_requested)
+
+                    window.show_from_tray()
+                    self.assertTrue(window.isVisible())
+                finally:
+                    window._quit()
+                    self.app.processEvents()
+
+    def test_minimize_hides_window_to_tray(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ), patch.object(
+                QSystemTrayIcon, "isSystemTrayAvailable", return_value=True
+            ):
+                window = MainWindow()
+                try:
+                    window.show()
+                    self.app.processEvents()
+
+                    window.showMinimized()
+                    self.app.processEvents()
+
+                    self.assertFalse(window.isVisible())
+                finally:
+                    window._quit()
                     self.app.processEvents()
 
     def test_linked_cable_tracks_and_jiggles_when_a_card_moves(self) -> None:
