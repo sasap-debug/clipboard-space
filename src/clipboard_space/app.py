@@ -9,7 +9,16 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSettings,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -442,6 +451,7 @@ class MainWindow(QMainWindow):
         self.wires: list[WireItem] = []
         self.pending_link_id: int | None = None
         self._cable_phase = 0.0
+        self._quit_requested = False
         self._build_ui()
         self._init_tray()
         self._load_retention()
@@ -450,7 +460,7 @@ class MainWindow(QMainWindow):
         if QGuiApplication.platformName().startswith("wayland"):
             try:
                 self.global_shortcut = GlobalShortcut(
-                    self.hide_to_tray,
+                    self.toggle_tray_visibility,
                     self._show_warning,
                     self,
                 )
@@ -485,7 +495,7 @@ class MainWindow(QMainWindow):
         menu.addAction(show_action)
         menu.addSeparator()
         quit_action = QAction("Quit", self)
-        quit_action.triggered.connect(self.close)
+        quit_action.triggered.connect(self._quit)
         menu.addAction(quit_action)
         self.tray_icon.setContextMenu(menu)
         self.tray_icon.activated.connect(self._tray_activated)
@@ -506,10 +516,29 @@ class MainWindow(QMainWindow):
             return
         self.hide()
 
+    def toggle_tray_visibility(self) -> None:
+        if self.isVisible() and not self.isMinimized():
+            self.hide_to_tray()
+        else:
+            self.show_from_tray()
+
     def show_from_tray(self) -> None:
-        self.show()
+        self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            QTimer.singleShot(0, self._hide_if_minimized)
+
+    def _hide_if_minimized(self) -> None:
+        if self.isMinimized():
+            self.hide_to_tray()
+
+    def _quit(self) -> None:
+        self._quit_requested = True
+        self.close()
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -783,6 +812,12 @@ class MainWindow(QMainWindow):
         self.status.setText(message)
 
     def closeEvent(self, event) -> None:
+        if not self._quit_requested and QSystemTrayIcon.isSystemTrayAvailable():
+            self.hide()
+            event.ignore()
+            return
+        self._quit_requested = True
+        self.tray_icon.hide()
         self.cable_timer.stop()
         if self.global_shortcut is not None:
             self.global_shortcut.stop()

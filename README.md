@@ -57,8 +57,11 @@ the application icon. The app needs access to the Wayland session and
 `wl-paste`/`wl-copy` in `PATH`.
 
 On KDE Wayland, press **Ctrl+Alt+H** to hide Clipboard Space to the system
-tray. Click the tray icon or choose **Show Clipboard Space** to restore it.
-Change the shortcut in **System Settings → Shortcuts → Global Shortcuts**.
+tray. Minimizing or closing the window also sends it to the tray; click the tray
+icon or choose **Show Clipboard Space** to restore it. Choose **Quit** from the
+tray menu to exit. Change the shortcut in
+**System Settings → Shortcuts → Global Shortcuts**; pressing it again toggles
+the app back open.
 
 ## Using the workspace
 
