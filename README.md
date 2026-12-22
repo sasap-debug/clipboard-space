@@ -81,6 +81,8 @@ the app back open.
 The default retention is 24 hours. Clips are saved under
 `~/.local/share/clipboard-space/clips.sqlite3`.
 
+To hide Titlebar and frame in KDE, you can try System Settings → Window Management → Window Rules and set its titlebar/frame.
+
 ## Development
 
 ```sh
