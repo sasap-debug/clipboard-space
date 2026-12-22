@@ -10,7 +10,17 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QWheelEvent
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFont,
+    QGuiApplication,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
@@ -22,14 +32,18 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QMainWindow,
     QPushButton,
+    QStyle,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
 from clipboard_space import __version__
 from clipboard_space.monitor import ClipboardMonitor
+from clipboard_space.shortcuts import GlobalShortcut
 from clipboard_space.store import Clip, ClipStore
 
 
@@ -429,8 +443,19 @@ class MainWindow(QMainWindow):
         self.pending_link_id: int | None = None
         self._cable_phase = 0.0
         self._build_ui()
+        self._init_tray()
         self._load_retention()
         self.refresh_canvas()
+        self.global_shortcut = None
+        if QGuiApplication.platformName().startswith("wayland"):
+            try:
+                self.global_shortcut = GlobalShortcut(
+                    self.hide_to_tray,
+                    self._show_warning,
+                    self,
+                )
+            except (OSError, RuntimeError) as error:
+                self._show_warning(f"Global shortcut unavailable: {error}")
 
         self.monitor = ClipboardMonitor(self)
         self.monitor.captured.connect(self._capture_clip)
@@ -444,6 +469,47 @@ class MainWindow(QMainWindow):
         self.cable_timer = QTimer(self)
         self.cable_timer.timeout.connect(self._animate_wires)
         self.cable_timer.start(70)
+
+    def _init_tray(self) -> None:
+        icon = QIcon.fromTheme(
+            "edit-paste",
+            QApplication.style().standardIcon(
+                QStyle.StandardPixmap.SP_FileDialogContentsView
+            ),
+        )
+        self.tray_icon = QSystemTrayIcon(icon, self)
+        self.tray_icon.setToolTip("Clipboard Space")
+        menu = QMenu(self)
+        show_action = QAction("Show Clipboard Space", self)
+        show_action.triggered.connect(self.show_from_tray)
+        menu.addAction(show_action)
+        menu.addSeparator()
+        quit_action = QAction("Quit", self)
+        quit_action.triggered.connect(self.close)
+        menu.addAction(quit_action)
+        self.tray_icon.setContextMenu(menu)
+        self.tray_icon.activated.connect(self._tray_activated)
+        self.tray_icon.setVisible(True)
+
+    def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self.show_from_tray()
+
+    def hide_to_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self._show_warning(
+                "The system tray is not available; Clipboard Space stays open."
+            )
+            return
+        self.hide()
+
+    def show_from_tray(self) -> None:
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -718,6 +784,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.cable_timer.stop()
+        if self.global_shortcut is not None:
+            self.global_shortcut.stop()
         if self.monitor.isRunning():
             self.monitor.requestInterruption()
             self.monitor.wait(1500)

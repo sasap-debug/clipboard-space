@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsScene,
     QPushButton,
+    QSystemTrayIcon,
 )
 
 from clipboard_space.app import ClipboardCanvas, MainWindow
@@ -177,6 +178,31 @@ class ClipboardCanvasWheelTests(unittest.TestCase):
                     self.assertEqual(
                         window.settings.value("retention_seconds"), "never"
                     )
+                finally:
+                    window.close()
+                    self.app.processEvents()
+
+    def test_hide_hotkey_action_hides_and_tray_restores_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(
+                os.environ,
+                {
+                    "XDG_DATA_HOME": str(Path(temp_dir) / "data"),
+                    "XDG_CONFIG_HOME": str(Path(temp_dir) / "config"),
+                },
+            ), patch.object(
+                QSystemTrayIcon, "isSystemTrayAvailable", return_value=True
+            ):
+                window = MainWindow()
+                try:
+                    window.show()
+                    self.app.processEvents()
+
+                    window.hide_to_tray()
+                    self.assertFalse(window.isVisible())
+
+                    window.show_from_tray()
+                    self.assertTrue(window.isVisible())
                 finally:
                     window.close()
                     self.app.processEvents()

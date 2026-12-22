@@ -56,6 +56,10 @@ because KDE launchers may not inherit the terminal's `PATH`; it also installs
 the application icon. The app needs access to the Wayland session and
 `wl-paste`/`wl-copy` in `PATH`.
 
+On KDE Wayland, press **Ctrl+Alt+H** to hide Clipboard Space to the system
+tray. Click the tray icon or choose **Show Clipboard Space** to restore it.
+Change the shortcut in **System Settings → Shortcuts → Global Shortcuts**.
+
 ## Using the workspace
 
 - Click **Copy** on a card to put its text on the clipboard.
